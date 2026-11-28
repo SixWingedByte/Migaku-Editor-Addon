@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+target/
+# written by Anki when the add-on folder is linked into a profile for testing
+src/meta.json
