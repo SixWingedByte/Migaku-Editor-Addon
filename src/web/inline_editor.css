@@ -1,0 +1,33 @@
+/* Migaku Editor: in-place editing in the reviewer */
+.migakuEditsAllowed .editableField:hover {
+    outline: 1px dashed rgba(128, 128, 128, 0.5);
+    cursor: text;
+}
+
+.migakuEditsAllowed .editableField.emptyEditable {
+    min-width: 100px;
+    min-height: 1em;
+    border: 1px solid pink;
+}
+
+.editableField.migakuEditing {
+    visibility: hidden;
+}
+
+.migakuEditorInput {
+    position: absolute;
+    z-index: 10000;
+    box-sizing: border-box;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    border: none;
+    outline: 1px solid #57aafc;
+    text-align: left;
+    white-space: normal;
+}
+
+.migakuEditorInput img {
+    cursor: nwse-resize;
+    max-width: none;
+    max-height: none;
+}
