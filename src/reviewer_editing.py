@@ -224,6 +224,9 @@ def redraw_reviewer() -> None:
 
 def _on_card_will_show(text: str, card: Any, kind: str) -> str:
     if kind in ("reviewQuestion", "reviewAnswer"):
+        # watch for real double-clicks before the first one happens; the webview's
+        # input widget only exists once the reviewer page was loaded
+        gestures.ensure_installed()
         text += "<script>window.migakuInlineEditor && migakuInlineEditor.onCardUpdate();</script>"
     return text
 
