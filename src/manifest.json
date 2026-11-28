@@ -1,1 +1,6 @@
-{ "package": "Migaku Editor", "name": "Migaku Editor" }
+{
+  "package": "Migaku Editor",
+  "name": "Migaku Editor",
+  "min_point_version": 250900,
+  "homepage": "https://github.com/SixWingedByte/Migaku-Editor-Addon"
+}
