@@ -56,12 +56,59 @@ def _is_editable(reference: str, field_names: set[str]) -> str | None:
     return None
 
 
-def _wrap(content: str, field: str, suffix: str = "") -> str:
+def _wrap(content: str, field: str, suffix: str = "", display: str = "inline-block") -> str:
     attr = html.escape(field, quote=True)
     return (
         f'<span class="{EDITABLE_CLASS}" data-field="{attr}" '
-        f'style="display:inline-block;">{content}</span>{suffix}'
+        f'style="display:{display};">{content}</span>{suffix}'
     )
+
+
+# Elements whose content a card script parses itself, such as the readings and
+# pitch accent add-on's data-jrp-generate elements. Markup added inside them breaks
+# the parsing, so they're wrapped from the outside as a whole instead.
+_GENERATED_START = re.compile(
+    r"<(?P<tag>[a-zA-Z][a-zA-Z0-9]*)\b[^>]*?\sdata-jrp-generate\b[^>]*>", re.IGNORECASE
+)
+_BLOCK_TAGS = {"div", "p", "section", "article", "blockquote", "ul", "ol", "table", "pre"}
+_PLACEHOLDER = "\x00{}\x00"
+
+
+def _element_end(template: str, tag: str, start: int) -> int | None:
+    """Index after the end tag matching the element whose start tag ends at ``start``."""
+    tags = re.compile(rf"<(/?){tag}\b[^>]*>", re.IGNORECASE)
+    depth = 1
+    for m in tags.finditer(template, start):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return m.end()
+    return None
+
+
+def _wrap_generated_elements(template: str, names: set[str], kept: list[str]) -> str:
+    """Replace data-jrp-generate elements with placeholders (see _GENERATED_START).
+
+    An element whose content is a single editable field reference is wrapped as a
+    whole; any other one is kept as it is, so its fields aren't editable in place.
+    """
+    out = []
+    pos = 0
+    while m := _GENERATED_START.search(template, pos):
+        end = _element_end(template, m.group("tag"), m.end())
+        if end is None:
+            break
+        element = template[m.start() : end]
+        content = template[m.end() : end].rsplit("<", 1)[0]
+        ref = re.fullmatch(r"\s*" + _FIELD_REF + r"\s*", content)
+        field = _is_editable(ref.group("ref"), names) if ref else None
+        if field:
+            display = "block" if m.group("tag").lower() in _BLOCK_TAGS else "inline-block"
+            element = _wrap(element, field, display=display)
+        out.append(template[pos : m.start()] + _PLACEHOLDER.format(len(kept)))
+        kept.append(element)
+        pos = end
+    out.append(template[pos:])
+    return "".join(out)
 
 
 def make_fields_editable(template: str, field_names: Iterable[str]) -> str:
@@ -71,10 +118,13 @@ def make_fields_editable(template: str, field_names: Iterable[str]) -> str:
     where they produce page content: references inside tags or attributes,
     ``<script>``/``<style>`` blocks and comments are left alone, as are special
     fields such as ``{{FrontSide}}`` or ``{{Deck}}`` and type-in/TTS references.
+    Elements a card script generates content from are wrapped from the outside.
     """
     if f'class="{EDITABLE_CLASS}"' in template:
         return template
     names = set(field_names)
+    kept: list[str] = []
+    template = _wrap_generated_elements(template, names, kept)
 
     def replace(m: re.Match[str]) -> str:
         if m.group("ref") is not None:
@@ -86,4 +136,7 @@ def make_fields_editable(template: str, field_names: Iterable[str]) -> str:
             return _wrap(m.group(0), field, "<div></div>") if field else m.group(0)
         return m.group(0)
 
-    return _TOKEN.sub(replace, template)
+    template = _TOKEN.sub(replace, template)
+    for i, element in enumerate(kept):
+        template = template.replace(_PLACEHOLDER.format(i), element, 1)
+    return template
