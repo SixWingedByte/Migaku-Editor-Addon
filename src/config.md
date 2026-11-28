@@ -1,0 +1,3 @@
+- `editFields`: edit fields in place by double-clicking them on the card in the reviewer. Can also be toggled with _Migaku_ → _In-place Editing_.
+- `showEmptyFields`: show empty fields on the card as small boxes, so they can be double-clicked and filled in. Can also be toggled with _Migaku_ → _Show Empty Fields_.
+- `displayAgain`: show the Migaku welcome message when a profile is opened.
