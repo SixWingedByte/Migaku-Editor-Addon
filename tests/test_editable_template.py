@@ -76,6 +76,33 @@ class MakeFieldsEditableTest(unittest.TestCase):
             make_fields_editable(div, FIELDS), wrapped(div, "Reading") + "<div></div>"
         )
 
+    def test_generated_elements_are_wrapped_from_outside(self):
+        # card scripts such as the readings and pitch accent add-on's parse the
+        # element's content themselves; markup added inside breaks that
+        div = '<div class="jrp-front" data-jrp-generate>{{Front}}</div>'
+        self.assertEqual(
+            make_fields_editable(div, FIELDS),
+            '<span class="editableField" data-field="Front" style="display:block;">' + div + "</span>",
+        )
+        span = '<span data-jrp-generate="migaku"> {{Back}} </span>'
+        self.assertEqual(make_fields_editable(span, FIELDS), wrapped(span, "Back"))
+
+    def test_generated_elements_with_more_content_are_left_alone(self):
+        for template in (
+            "<div data-jrp-generate>{{Front}} - {{Back}}</div>",
+            "<div data-jrp-generate><b>{{Front}}</b></div>",
+            "<div data-jrp-generate><div>x</div>{{Front}}</div>",
+            "<div data-jrp-generate>{{FrontSide}}</div>",
+        ):
+            with self.subTest(template=template):
+                self.assertEqual(make_fields_editable(template, FIELDS), template)
+
+    def test_fields_after_generated_elements_are_still_wrapped(self):
+        self.assertEqual(
+            make_fields_editable("<p data-jrp-generate><i>{{Front}}</i></p>{{Back}}", FIELDS),
+            "<p data-jrp-generate><i>{{Front}}</i></p>" + wrapped("{{Back}}", "Back"),
+        )
+
     def test_already_processed_templates_are_unchanged(self):
         once = make_fields_editable("{{Front}}", FIELDS)
         self.assertEqual(make_fields_editable(once, FIELDS), once)
