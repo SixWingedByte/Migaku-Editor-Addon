@@ -1,0 +1,140 @@
+name: Build add-on
+
+# Runs the tests, builds the .ankiaddon package with make.py and uploads it as a workflow artifact.
+# Releases (always created as drafts with the package attached):
+# - Actions tab -> Build add-on -> Run workflow, with a version like 2.0.1: tags the selected
+#   branch's commit as v2.0.1 after a successful build and creates the release.
+# - Pushing a v* tag from git: creates the release for that tag.
+# Pull requests, pushes to master and manual runs without a version only build.
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 2.0.1 (tagged as v2.0.1). Leave empty to only build."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The Python version Anki 25.09 and later ship with
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # The version comes from the pushed tag or the Run workflow input (v2.0.1 / 2.0.1 -> 2.0.1).
+      # It's written into version.py for the build only (the package filename and the
+      # version shown in Anki's add-on list use it).
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            raw="$GITHUB_REF_NAME"; create_tag=false
+          elif [ -n "$INPUT_VERSION" ]; then
+            raw="$INPUT_VERSION"; create_tag=true
+          else
+            echo "No version given, only building."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${raw#v}"
+          if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+)*([.-][0-9A-Za-z]+)*$ ]]; then
+            echo "::error::'$raw' isn't a version like 2.0 or 2.0.1"
+            exit 1
+          fi
+          if [ "$create_tag" = true ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::error::Tag v$version already exists"
+            exit 1
+          fi
+          sed -i -E "s/^VERSION = \".*\"$/VERSION = \"$version\"/" src/version.py
+          grep -q "^VERSION = \"$version\"$" src/version.py
+          {
+            echo "release=true"
+            echo "tag=v$version"
+            echo "create_tag=$create_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing v$version"
+
+      # Syntax of every Python and JavaScript file of the add-on
+      - name: Check syntax
+        run: |
+          python -B -m compileall -q src tests make.py
+          for f in src/web/*.js; do node --check "$f"; done
+
+      # Template marking and the paste sanitizer don't depend on Anki and are tested on their own
+      - name: Run tests
+        run: python -B -m unittest discover -s tests -t . -v
+
+      - name: Build
+        run: python make.py
+
+      - name: Check package
+        run: |
+          ls -l target/
+          python - <<'EOF'
+          import glob, json, zipfile
+          files = glob.glob("target/*.ankiaddon")
+          assert len(files) == 1, files
+          z = zipfile.ZipFile(files[0])
+          names = z.namelist()
+          for required in ("__init__.py", "manifest.json", "config.json", "config.md",
+                           "reviewer_editing.py", "editor_window.py", "editable_template.py",
+                           "sanitize.py", "paste.py", "web/inline_editor.js", "web/editor_window.js",
+                           "icons/migaku.png"):
+              assert required in names, f"{required} missing from {files[0]}"
+          assert not any("__pycache__" in n or n == "meta.json" for n in names), names
+          manifest = json.loads(z.read("manifest.json"))
+          assert manifest["min_point_version"] and manifest["human_version"], manifest
+          print(files[0], len(names), "files", manifest)
+          EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ankiaddon
+          path: target/*
+          if-no-files-found: error
+
+      # Only tag once the build has passed. Tags pushed with the workflow token don't start
+      # another run.
+      - name: Create tag
+        if: steps.version.outputs.create_tag == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      # If a release for the tag already exists (e.g. published from the web UI), attach the
+      # package to it; otherwise create a draft release.
+      - name: Create release or attach package
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" target/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" target/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "$TAG" \
+              --generate-notes
+          fi
