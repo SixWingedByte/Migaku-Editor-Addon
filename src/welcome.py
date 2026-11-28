@@ -80,14 +80,28 @@ def show_message(content: str) -> bool:
     layout.addWidget(web, 0, 1)
     layout.addWidget(checkbox, 1, 1)
     mb.addButton(QMessageBox.StandardButton.Ok).setDefault(True)
-    mb.exec()
-    web.cleanup()
-    return checkbox.isChecked()
+    try:
+        mb.exec()
+        return checkbox.isChecked()
+    finally:
+        web.cleanup()
 
 
 def _disable() -> None:
     save_config_value("displayAgain", False)
     mw.MigakuShouldNotShowMessage = True
+
+
+def _should_show() -> bool:
+    """Whether to show the message, turning it off here if another Migaku
+    add-on says it was turned off there."""
+    if not get_config()["displayAgain"]:
+        mw.MigakuShouldNotShowMessage = True
+        return False
+    if hasattr(mw, "MigakuShouldNotShowMessage"):
+        _disable()
+        return False
+    return True
 
 
 def _show(video_ids: list[str]) -> None:
@@ -96,16 +110,15 @@ def _show(video_ids: list[str]) -> None:
 
 
 def maybe_show() -> None:
-    should_show = get_config()["displayAgain"]
-    if not should_show:
-        mw.MigakuShouldNotShowMessage = True
-        return
-    if hasattr(mw, "MigakuShouldNotShowMessage"):
-        # it was turned off in another Migaku add-on
-        _disable()
+    if not _should_show():
         return
 
     def on_done(future: Any) -> None:
+        # The other Migaku add-ons show the same message while the videos are
+        # being fetched. If it was turned off in one of them meanwhile, this
+        # one has to be turned off too, not shown again.
+        if not _should_show():
+            return
         try:
             ids = future.result()
         except Exception:

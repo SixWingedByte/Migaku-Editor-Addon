@@ -77,7 +77,8 @@ jobs:
           python -B -m compileall -q src tests make.py
           for f in src/web/*.js; do node --check "$f"; done
 
-      # Template marking and the paste sanitizer don't depend on Anki and are tested on their own
+      # Template marking and the paste sanitizer don't depend on Anki and are tested on their own;
+      # the welcome message is tested with stand-ins for Anki
       - name: Run tests
         run: python -B -m unittest discover -s tests -t . -v
 
